@@ -142,8 +142,7 @@ impl Memory {
             let separator = usize::from(!kept.is_empty());
             // The bullet and its newline are part of the budget, so the
             // injected block can never overshoot by a line.
-            let budget = FACTS_INJECTED_CHARS
-                .saturating_sub(kept.chars().count() + separator + 2);
+            let budget = FACTS_INJECTED_CHARS.saturating_sub(kept.chars().count() + separator + 2);
             if budget == 0 {
                 break;
             }
@@ -292,7 +291,10 @@ mod tests {
 
         let turns = memory.transcript();
         assert_eq!(turns.len(), TRANSCRIPT_TURNS);
-        assert_eq!(turns.last().unwrap().text, format!("answer {TRANSCRIPT_TURNS}"));
+        assert_eq!(
+            turns.last().unwrap().text,
+            format!("answer {TRANSCRIPT_TURNS}")
+        );
         // The oldest turns are the ones that went.
         // 82 turns were written; the oldest 42 are the ones that went.
         assert_eq!(turns.first().unwrap().text, "question 21");
@@ -325,7 +327,8 @@ mod tests {
         assert_eq!(memory.facts().matches("dark mode").count(), 1);
 
         for index in 0..20 {
-            memory.remember(&format!("fact {index} {}", "x".repeat(200)))
+            memory
+                .remember(&format!("fact {index} {}", "x".repeat(200)))
                 .unwrap();
         }
         let injected = memory.facts();

@@ -67,7 +67,9 @@ fn strip_line(line: &str, out: &mut String) {
                 i += 1;
             }
             '[' => match (find(&chars, i + 1, ']'), find(&chars, i + 1, ')')) {
-                (Some(close), Some(paren)) if chars.get(close + 1) == Some(&'(') && paren > close => {
+                (Some(close), Some(paren))
+                    if chars.get(close + 1) == Some(&'(') && paren > close =>
+                {
                     let text: String = chars[i + 1..close].iter().collect();
                     out.push_str(&text);
                     i = paren + 1;
@@ -183,7 +185,10 @@ mod tests {
         let spoken = to_speech(answer).expect("something to say");
 
         assert!(spoken.ends_with(" The rest is on screen."), "{spoken}");
-        assert!(spoken.starts_with("The build failed. The linker"), "{spoken}");
+        assert!(
+            spoken.starts_with("The build failed. The linker"),
+            "{spoken}"
+        );
         assert!(!spoken.contains("Install"), "{spoken}");
     }
 

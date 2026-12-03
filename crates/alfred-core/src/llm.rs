@@ -377,7 +377,10 @@ impl LlmClient {
             if self.wake_primary {
                 if let Some(wake) = self.wake.clone() {
                     let wake_error = tokio::task::spawn_blocking(move || (wake)()).await.err();
-                    return match self.request(&self.chat, 0.3, messages, tools, on_delta).await {
+                    return match self
+                        .request(&self.chat, 0.3, messages, tools, on_delta)
+                        .await
+                    {
                         Ok(completion) => Ok(completion),
                         Err(error) => Err(match wake_error {
                             Some(wake_error) => error.context(format!(
@@ -454,8 +457,8 @@ impl LlmClient {
             bail!("{url} returned {status}: {snippet}");
         }
 
-        let value: Value = serde_json::from_str(&body)
-            .with_context(|| format!("{url} did not return JSON"))?;
+        let value: Value =
+            serde_json::from_str(&body).with_context(|| format!("{url} did not return JSON"))?;
         let models = value
             .get("data")
             .and_then(Value::as_array)
@@ -864,7 +867,10 @@ mod tests {
         let message = format!("{error:#}");
         assert!(message.contains("401"), "{message}");
         assert!(message.contains("invalid api key"), "{message}");
-        assert!(!message.contains("sk-wrong"), "the key must not appear: {message}");
+        assert!(
+            !message.contains("sk-wrong"),
+            "the key must not appear: {message}"
+        );
         handle.join().unwrap();
     }
 

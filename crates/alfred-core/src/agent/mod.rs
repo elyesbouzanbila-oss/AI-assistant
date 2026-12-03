@@ -276,10 +276,12 @@ impl Agent {
                             self.audit.record(&name, &args, "allowed by memory");
                         } else {
                             let rememberable = memory::is_rememberable(&name)
-                                && target.as_deref().map(str::trim).is_some_and(|t| !t.is_empty());
-                            let decision = self
-                                .request_permission(&name, &summary, rememberable)
-                                .await;
+                                && target
+                                    .as_deref()
+                                    .map(str::trim)
+                                    .is_some_and(|t| !t.is_empty());
+                            let decision =
+                                self.request_permission(&name, &summary, rememberable).await;
                             if !decision.allow {
                                 self.audit.record(&name, &args, "denied by user");
                                 self.push(ChatMessage::tool(
@@ -291,7 +293,9 @@ impl Agent {
                             if decision.remember {
                                 if let Some(target) = target.as_deref() {
                                     if let Err(error) = self.memory.allow(&name, target) {
-                                        tracing::warn!("could not remember the approval: {error:#}");
+                                        tracing::warn!(
+                                            "could not remember the approval: {error:#}"
+                                        );
                                     }
                                 }
                             }
@@ -386,7 +390,14 @@ impl Agent {
         // window, and a denial would otherwise strand the island at that size.
         self.phase(
             Phase::Working,
-            Some(if decision.allow { "Approved" } else { "Cancelled" }.to_string()),
+            Some(
+                if decision.allow {
+                    "Approved"
+                } else {
+                    "Cancelled"
+                }
+                .to_string(),
+            ),
         );
         decision
     }
@@ -496,8 +507,9 @@ What you can do:
 How to work:
 {sight}
 {pacing}
-- To type into a specific app, focus it first, then type. Typing goes to whatever has focus.
+- To type or press keys in an app, pass its window title as `window` on type_text / press_keys. Without it the keys go to whatever has focus, which may be Alfred itself.
 - Only use tools you need. If the question is conversational, just answer.
+- Never answer whether an app supports something from memory: versions differ and apps change. Look at it or try it, then report what actually happened.
 - Some actions need the user's approval and will pause for it. If they deny one, do not retry it: ask what they would prefer instead.
 - Never claim something happened unless a tool result confirms it.
 
@@ -561,10 +573,14 @@ mod tests {
         fn list_windows(&self) -> PlatformFuture<'_> {
             Box::pin(async { Ok("Fake | Window".to_string()) })
         }
-        fn type_text<'a>(&'a self, text: &'a str) -> PlatformFuture<'a> {
+        fn type_text<'a>(&'a self, text: &'a str, _window: Option<&'a str>) -> PlatformFuture<'a> {
             Box::pin(async move { Ok(record!(self, "type_text", text)) })
         }
-        fn press_keys<'a>(&'a self, combo: &'a str) -> PlatformFuture<'a> {
+        fn press_keys<'a>(
+            &'a self,
+            combo: &'a str,
+            _window: Option<&'a str>,
+        ) -> PlatformFuture<'a> {
             Box::pin(async move { Ok(record!(self, "press_keys", combo)) })
         }
         fn click(&self, x: i32, y: i32) -> PlatformFuture<'_> {
@@ -967,6 +983,8 @@ mod tests {
         assert!(prompt.contains("Windows"));
         assert!(prompt.contains("/tmp/alfred-ws"));
         assert!(prompt.contains("screenshot"));
+        assert!(prompt.contains("pass its window title"));
+        assert!(prompt.contains("supports something from memory"));
         assert!(prompt.contains("desktop assistant"));
         assert!(prompt.to_lowercase().contains("one short sentence"));
     }
@@ -1182,13 +1200,8 @@ mod tests {
             "test-model",
             dir.path().display().to_string(),
         );
-        let (agent, completer, _events) = agent_with_memory(
-            config,
-            replies,
-            platform,
-            Duration::from_secs(1),
-            memory,
-        );
+        let (agent, completer, _events) =
+            agent_with_memory(config, replies, platform, Duration::from_secs(1), memory);
 
         agent.ask("what is my name?").await.unwrap();
 

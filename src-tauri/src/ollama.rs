@@ -59,9 +59,9 @@ fn reachable(address: &str) -> bool {
     let Ok(addrs) = address.to_socket_addrs() else {
         return false;
     };
-    addrs.into_iter().any(|addr| {
-        TcpStream::connect_timeout(&addr, Duration::from_millis(600)).is_ok()
-    })
+    addrs
+        .into_iter()
+        .any(|addr| TcpStream::connect_timeout(&addr, Duration::from_millis(600)).is_ok())
 }
 
 fn wait_until(address: &str, timeout: Duration) -> bool {
@@ -144,7 +144,10 @@ fn load_model(model: &str, address: &str) {
             }
             _ => {
                 let _ = child.kill();
-                tracing::warn!("loading {model} took longer than {}s", LOAD_TIMEOUT.as_secs());
+                tracing::warn!(
+                    "loading {model} took longer than {}s",
+                    LOAD_TIMEOUT.as_secs()
+                );
                 return;
             }
         }
@@ -165,7 +168,10 @@ mod tests {
             address_of("http://127.0.0.1:11434/v1").as_deref(),
             Some("127.0.0.1:11434")
         );
-        assert_eq!(address_of("http://[::1]:11434/v1").as_deref(), Some("::1:11434"));
+        assert_eq!(
+            address_of("http://[::1]:11434/v1").as_deref(),
+            Some("::1:11434")
+        );
         assert_eq!(address_of("http://ollama.lan:11434/v1"), None);
         assert_eq!(address_of("https://api.openai.com/v1"), None);
     }

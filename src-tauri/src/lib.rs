@@ -105,7 +105,11 @@ impl Runtime {
                 let mut client = LlmClient::new(&config);
                 let fallback = config.fallback();
                 if let Some(fallback) = &fallback {
-                    tracing::info!("falling back to {} at {}", fallback.model, fallback.base_url);
+                    tracing::info!(
+                        "falling back to {} at {}",
+                        fallback.model,
+                        fallback.base_url
+                    );
                     client = client.with_fallback(fallback);
                 }
 
@@ -242,7 +246,10 @@ async fn ask(
 
     // Read by the event forwarder when the answer arrives. Cleared afterwards
     // so a failed turn cannot make the next one speak.
-    state.voice.turn.store(voice.unwrap_or(false), Ordering::SeqCst);
+    state
+        .voice
+        .turn
+        .store(voice.unwrap_or(false), Ordering::SeqCst);
     let result = agent
         .ask(&prompt)
         .await
@@ -361,17 +368,12 @@ async fn stop_dictation(state: State<'_, AppState>) -> Result<String, String> {
     // Both paths return plain text: the text model answers the turn either way.
     let provider = state.runtime().stt_provider;
     let transcript = match provider {
-        SttProvider::Windows => {
-            alfred_core::platform::transcribe::transcribe_wav(&wav).await
-        }
+        SttProvider::Windows => alfred_core::platform::transcribe::transcribe_wav(&wav).await,
         SttProvider::Whisper => {
             let Some((binary, model)) = state.runtime().whisper.clone() else {
                 return Err(NOT_CONFIGURED.to_string());
             };
-            alfred_core::platform::transcribe::transcribe_with_whisper(
-                &wav, &binary, &model,
-            )
-            .await
+            alfred_core::platform::transcribe::transcribe_with_whisper(&wav, &binary, &model).await
         }
         SttProvider::Model => {
             let llm = state.runtime().llm.clone();
@@ -540,7 +542,10 @@ async fn test_settings(draft: SettingsDraft) -> Result<ConnectionReport, String>
     let llm = LlmClient::new(&Config::new(base_url, key, model, workspace));
 
     let started = std::time::Instant::now();
-    let models = llm.list_models().await.map_err(|error| format!("{error:#}"))?;
+    let models = llm
+        .list_models()
+        .await
+        .map_err(|error| format!("{error:#}"))?;
 
     Ok(ConnectionReport {
         latency_ms: started.elapsed().as_millis() as u64,

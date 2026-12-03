@@ -771,10 +771,16 @@ mod tests {
     fn windows_transcription_needs_no_voice_endpoint_or_key() {
         let mut config = Config::new("https://api.openai.com/v1", "sk-test", "m", "/tmp/ws");
         config.stt_base_url = Some("https://elsewhere.test/v1".into());
-        assert!(config.validate().is_err(), "a remote voice endpoint needs a key");
+        assert!(
+            config.validate().is_err(),
+            "a remote voice endpoint needs a key"
+        );
 
         config.stt_provider = SttProvider::Windows;
-        assert!(config.validate().is_ok(), "local recognition ignores voice settings");
+        assert!(
+            config.validate().is_ok(),
+            "local recognition ignores voice settings"
+        );
         assert_eq!(config.stt_provider.as_str(), "windows");
     }
 
@@ -824,7 +830,10 @@ mod tests {
         config.whisper_bin = resolved.whisper_bin.clone();
         config.whisper_model = resolved.whisper_model.clone();
         assert!(config.validate().is_ok());
-        assert_eq!(config.whisper_binary(), "/home/Chief/whisper.cpp/build/bin/whisper-cli");
+        assert_eq!(
+            config.whisper_binary(),
+            "/home/Chief/whisper.cpp/build/bin/whisper-cli"
+        );
         assert_eq!(
             config.whisper_model_path().unwrap(),
             "/home/Chief/whisper.cpp/models/ggml-small.en.bin"

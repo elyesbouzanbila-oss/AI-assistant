@@ -42,7 +42,7 @@ pub fn schema_values(vision: bool) -> Vec<Value> {
     let mut schemas = vec![
         function(
             "open_app",
-            "Open an application by name, or open a URL / settings URI. Examples: 'Notepad', 'Spotify', 'https://example.com', 'ms-settings:display'.",
+            "Open an application by name, or open a URL / settings URI. Examples: 'Notepad', 'Spotify', 'https://example.com', 'ms-settings:display'. The result names the window that appeared or reports that the app was already open, and says when no window was found; a URL or settings URI is reported as started because it may open a tab in an app already running.",
             json!({
                 "type": "object",
                 "properties": { "name": { "type": "string", "description": "Application name, URL or settings URI" } },
@@ -74,19 +74,25 @@ pub fn schema_values(vision: bool) -> Vec<Value> {
         ),
         function(
             "type_text",
-            "Type literal text into whatever window currently has focus. Use focus_window first if you need a specific app.",
+            "Type literal text into an app. Give `window` (part of its title) so the text goes there; without it the text goes to whatever window has focus, which may be Alfred itself.",
             json!({
                 "type": "object",
-                "properties": { "text": { "type": "string", "description": "Text to type, exactly as it should appear" } },
+                "properties": {
+                    "text": { "type": "string", "description": "Text to type, exactly as it should appear" },
+                    "window": { "type": "string", "description": "Part of the target window's title, e.g. 'Notepad'" }
+                },
                 "required": ["text"]
             }),
         ),
         function(
             "press_keys",
-            "Press a key combination, e.g. 'ctrl+s', 'alt+f4', 'ctrl+shift+t', 'ctrl+enter'.",
+            "Press a key combination, e.g. 'ctrl+s', 'alt+f4', 'ctrl+shift+t', 'ctrl+enter'. Give `window` to make sure the keys reach that app.",
             json!({
                 "type": "object",
-                "properties": { "combo": { "type": "string", "description": "Key chord, modifiers first" } },
+                "properties": {
+                    "combo": { "type": "string", "description": "Key chord, modifiers first" },
+                    "window": { "type": "string", "description": "Part of the target window's title" }
+                },
                 "required": ["combo"]
             }),
         ),
@@ -232,7 +238,12 @@ pub fn summarise(name: &str, args: &Value) -> String {
             let count = text.chars().count();
             let preview: String = text.chars().take(48).collect();
             let ellipsis = if count > 48 { "…" } else { "" };
-            format!("Type {count} characters: \u{201c}{preview}{ellipsis}\u{201d}")
+            match str_arg(args, "window").trim() {
+                "" => format!("Type {count} characters: \u{201c}{preview}{ellipsis}\u{201d}"),
+                window => format!(
+                    "Type {count} characters into \u{201c}{window}\u{201d}: \u{201c}{preview}{ellipsis}\u{201d}"
+                ),
+            }
         }
         "click" => format!(
             "Click at {}, {}",
@@ -296,7 +307,7 @@ pub async fn execute(name: &str, args: &Value, ctx: &ToolContext) -> Result<Tool
         }
         "type_text" => {
             let text = need_str(args, "text")?;
-            let result = platform.type_text(text).await?;
+            let result = platform.type_text(text, window_arg(args)).await?;
             Ok(done(
                 if result.trim().is_empty() {
                     "typed".to_string()
@@ -308,14 +319,28 @@ pub async fn execute(name: &str, args: &Value, ctx: &ToolContext) -> Result<Tool
         }
         "press_keys" => {
             let combo = need_str(args, "combo")?;
-            platform.press_keys(combo).await?;
-            Ok(done("pressed".to_string(), summarise(name, args)))
+            let result = platform.press_keys(combo, window_arg(args)).await?;
+            Ok(done(
+                if result.trim().is_empty() {
+                    "pressed".to_string()
+                } else {
+                    result
+                },
+                summarise(name, args),
+            ))
         }
         "click" => {
             let x = need_i32(args, "x")?;
             let y = need_i32(args, "y")?;
-            platform.click(x, y).await?;
-            Ok(done("clicked".to_string(), summarise(name, args)))
+            let result = platform.click(x, y).await?;
+            Ok(done(
+                if result.trim().is_empty() {
+                    format!("clicked at {x}, {y}")
+                } else {
+                    result
+                },
+                summarise(name, args),
+            ))
         }
         "wait" => {
             let ms = args.get("ms").and_then(Value::as_i64);
@@ -344,12 +369,9 @@ pub async fn execute(name: &str, args: &Value, ctx: &ToolContext) -> Result<Tool
                         .and_then(Value::as_i64)
                         .unwrap_or(5000)
                         .clamp(100, 10_000);
-                    let waited = wait_for_window(
-                        &platform,
-                        window,
-                        Duration::from_millis(timeout as u64),
-                    )
-                    .await?;
+                    let waited =
+                        wait_for_window(&platform, window, Duration::from_millis(timeout as u64))
+                            .await?;
                     Ok(done(
                         format!("waited {waited} s for a window matching \u{201c}{window}\u{201d}"),
                         summarise(name, args),
@@ -367,10 +389,14 @@ pub async fn execute(name: &str, args: &Value, ctx: &ToolContext) -> Result<Tool
                 (None, None) => None,
                 _ => bail!("give both x and y, or neither"),
             };
-            platform.scroll(clicks, position).await?;
+            let result = platform.scroll(clicks, position).await?;
             let direction = if clicks < 0 { "up" } else { "down" };
             Ok(done(
-                format!("scrolled {direction} {}", clicks.abs()),
+                if result.trim().is_empty() {
+                    format!("scrolled {direction} {}", clicks.abs())
+                } else {
+                    result
+                },
                 summarise(name, args),
             ))
         }
@@ -451,13 +477,13 @@ pub async fn execute(name: &str, args: &Value, ctx: &ToolContext) -> Result<Tool
             }
             // Directories first, then names: `read_dir` order is whatever the
             // filesystem happens to return, which no model can rely on.
-            entries.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| a.0.to_lowercase().cmp(&b.0.to_lowercase())));
+            entries.sort_by(|a, b| {
+                b.1.cmp(&a.1)
+                    .then_with(|| a.0.to_lowercase().cmp(&b.0.to_lowercase()))
+            });
 
             if entries.is_empty() {
-                return Ok(done(
-                    format!("{shown} is empty"),
-                    summarise(name, args),
-                ));
+                return Ok(done(format!("{shown} is empty"), summarise(name, args)));
             }
 
             let total = entries.len();
@@ -471,7 +497,10 @@ pub async fn execute(name: &str, args: &Value, ctx: &ToolContext) -> Result<Tool
                 }
             }
             if total > MAX_LIST_ENTRIES {
-                text.push_str(&format!("\n... {} more not shown", total - MAX_LIST_ENTRIES));
+                text.push_str(&format!(
+                    "\n... {} more not shown",
+                    total - MAX_LIST_ENTRIES
+                ));
             }
             Ok(done(text, summarise(name, args)))
         }
@@ -490,7 +519,10 @@ pub async fn execute(name: &str, args: &Value, ctx: &ToolContext) -> Result<Tool
             } else {
                 ""
             };
-            Ok(done(format!("{}{note}", clipped.trim_end()), summarise(name, args)))
+            Ok(done(
+                format!("{}{note}", clipped.trim_end()),
+                summarise(name, args),
+            ))
         }
         "clipboard_set" => {
             let text = need_str(args, "text")?;
@@ -577,6 +609,14 @@ fn done(text: String, summary: String) -> ToolOutcome {
         summary,
         image: None,
     }
+}
+
+/// Optional window target for the input tools: blank and missing are the same.
+fn window_arg(args: &Value) -> Option<&str> {
+    args.get("window")
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|window| !window.is_empty())
 }
 
 fn need_str<'a>(args: &'a Value, key: &str) -> Result<&'a str> {
@@ -729,6 +769,7 @@ mod tests {
         scrolls: Mutex<Scrolls>,
         clipboard: Mutex<String>,
         windows: Mutex<Vec<String>>,
+        input: Mutex<Vec<String>>,
     }
 
     impl FakePlatform {
@@ -737,6 +778,7 @@ mod tests {
                 scrolls: Mutex::new(Vec::new()),
                 clipboard: Mutex::new(String::new()),
                 windows: Mutex::new(windows.into_iter().map(str::to_string).collect()),
+                input: Mutex::new(Vec::new()),
             })
         }
     }
@@ -771,14 +813,22 @@ mod tests {
             let answer = guard.first().cloned().unwrap_or_default();
             Box::pin(async move { Ok(answer) })
         }
-        fn type_text<'a>(&'a self, _text: &'a str) -> PlatformFuture<'a> {
-            unimplemented!()
+        fn type_text<'a>(&'a self, text: &'a str, window: Option<&'a str>) -> PlatformFuture<'a> {
+            self.input
+                .lock()
+                .unwrap()
+                .push(format!("type:{window:?}:{text}"));
+            Box::pin(async { Ok(String::new()) })
         }
-        fn press_keys<'a>(&'a self, _combo: &'a str) -> PlatformFuture<'a> {
-            unimplemented!()
+        fn press_keys<'a>(&'a self, combo: &'a str, window: Option<&'a str>) -> PlatformFuture<'a> {
+            self.input
+                .lock()
+                .unwrap()
+                .push(format!("keys:{window:?}:{combo}"));
+            Box::pin(async { Ok(String::new()) })
         }
-        fn click(&self, _x: i32, _y: i32) -> PlatformFuture<'_> {
-            unimplemented!()
+        fn click(&self, x: i32, y: i32) -> PlatformFuture<'_> {
+            Box::pin(async move { Ok(format!("clicked at {x}, {y} in \"Notepad\"")) })
         }
         fn screenshot(&self) -> PlatformFuture<'_> {
             unimplemented!()
@@ -864,7 +914,11 @@ mod tests {
         let ctx = fake_ctx(&platform, dir.path().to_path_buf());
         let listing = execute("list_files", &json!({}), &ctx).await.unwrap();
         assert!(listing.text.contains("205 entries"), "{}", listing.text);
-        assert!(listing.text.contains("5 more not shown"), "{}", listing.text);
+        assert!(
+            listing.text.contains("5 more not shown"),
+            "{}",
+            listing.text
+        );
     }
 
     #[tokio::test]
@@ -890,18 +944,66 @@ mod tests {
         let outcome = execute("remember", &json!({ "text": "prefers metric units" }), &ctx)
             .await
             .unwrap();
-        assert!(outcome.text.contains("prefers metric units"), "{}", outcome.text);
+        assert!(
+            outcome.text.contains("prefers metric units"),
+            "{}",
+            outcome.text
+        );
         let stored = std::fs::read_to_string(dir.path().join("memory.md")).unwrap();
         assert!(stored.contains("prefers metric units"), "{stored}");
 
-        assert!(execute("remember", &json!({ "text": "  " }), &ctx).await.is_err());
+        assert!(execute("remember", &json!({ "text": "  " }), &ctx)
+            .await
+            .is_err());
+    }
+
+    #[tokio::test]
+    async fn click_reports_the_window_it_hit() {
+        let platform = FakePlatform::new(vec![]);
+        let ctx = fake_ctx(&platform, std::env::temp_dir());
+
+        let outcome = execute("click", &json!({ "x": 12, "y": 34 }), &ctx)
+            .await
+            .unwrap();
+        assert_eq!(outcome.text, "clicked at 12, 34 in \"Notepad\"");
+    }
+
+    #[tokio::test]
+    async fn input_tools_forward_the_named_window() {
+        let platform = FakePlatform::new(vec![]);
+        let ctx = fake_ctx(&platform, std::env::temp_dir());
+
+        execute(
+            "type_text",
+            &json!({ "text": "hello", "window": "Notepad" }),
+            &ctx,
+        )
+        .await
+        .unwrap();
+        execute(
+            "press_keys",
+            &json!({ "combo": "ctrl+v", "window": "   " }),
+            &ctx,
+        )
+        .await
+        .unwrap();
+
+        assert_eq!(
+            *platform.input.lock().unwrap(),
+            vec![
+                "type:Some(\"Notepad\"):hello".to_string(),
+                "keys:None:ctrl+v".to_string(),
+            ]
+        );
     }
 
     #[tokio::test]
     async fn scroll_needs_a_nonzero_click_count() {
         let platform = FakePlatform::new(vec![]);
         let ctx = fake_ctx(&platform, std::env::temp_dir());
-        execute("scroll", &json!({ "clicks": -3 }), &ctx).await.unwrap();
+        execute("scroll", &json!({ "clicks": -3 }), &ctx)
+            .await
+            .unwrap();
         execute("scroll", &json!({ "clicks": 2, "x": 10, "y": 20 }), &ctx)
             .await
             .unwrap();
@@ -910,7 +1012,9 @@ mod tests {
             vec![(-3, None), (2, Some((10, 20)))]
         );
 
-        assert!(execute("scroll", &json!({ "clicks": 0 }), &ctx).await.is_err());
+        assert!(execute("scroll", &json!({ "clicks": 0 }), &ctx)
+            .await
+            .is_err());
         assert!(execute("scroll", &json!({ "clicks": 2, "x": 10 }), &ctx)
             .await
             .is_err());

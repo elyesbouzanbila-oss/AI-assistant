@@ -137,8 +137,19 @@ pub async fn transcribe_with_whisper(wav: &[u8], binary: &str, model: &str) -> R
     let mut command = Command::new("wsl.exe");
     command
         .args([
-            "-e", binary, "-m", model, "-f", wsl_wav.as_str(), "-ngl", "0", "-t", "4", "-otxt",
-            "-of", wsl_base.as_str(),
+            "-e",
+            binary,
+            "-m",
+            model,
+            "-f",
+            wsl_wav.as_str(),
+            "-ngl",
+            "0",
+            "-t",
+            "4",
+            "-otxt",
+            "-of",
+            wsl_base.as_str(),
         ])
         .stdin(std::process::Stdio::null())
         .stdout(std::process::Stdio::piped())
@@ -154,7 +165,9 @@ pub async fn transcribe_with_whisper(wav: &[u8], binary: &str, model: &str) -> R
     let output = tokio::time::timeout(Duration::from_secs(180), command.output()).await;
 
     // Neither the staged audio nor the transcript outlives the request.
-    let text = tokio::fs::read_to_string(&txt_path).await.unwrap_or_default();
+    let text = tokio::fs::read_to_string(&txt_path)
+        .await
+        .unwrap_or_default();
     let _ = tokio::fs::remove_file(&txt_path).await;
     let _ = tokio::fs::remove_file(&wav_path).await;
 

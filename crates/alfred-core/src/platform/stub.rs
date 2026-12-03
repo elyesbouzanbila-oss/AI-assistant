@@ -32,8 +32,8 @@ impl Platform for UnsupportedPlatform {
     unsupported_method!(open_app, name: &'a str);
     unsupported_method!(close_app, target: &'a str);
     unsupported_method!(focus_window, target: &'a str);
-    unsupported_method!(type_text, text: &'a str);
-    unsupported_method!(press_keys, combo: &'a str);
+    unsupported_method!(type_text, text: &'a str, window: Option<&'a str>);
+    unsupported_method!(press_keys, combo: &'a str, window: Option<&'a str>);
     unsupported_method!(scroll, clicks: i32, position: Option<(i32, i32)>);
     unsupported_method!(set_clipboard, text: &'a str);
 

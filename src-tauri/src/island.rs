@@ -57,9 +57,12 @@ pub fn apply_phase(window: &WebviewWindow, phase: &str) {
     // Let the poll decide while idle; be permissive until it does. Outside idle
     // every click should land anyway.
     let _ = window.set_ignore_cursor_events(false);
-    if phase != "idle" {
-        let _ = window.set_focus();
-    }
+
+    // Deliberately no `set_focus()` here. The agent resizes the island for every
+    // phase, including the working step it enters immediately before running a
+    // tool, so taking focus here would pull the keyboard away from the window
+    // that tool is about to type into - the text lands in Alfred's own composer
+    // and the user sees nothing. The summon paths in `lib.rs` focus explicitly.
 }
 
 fn centre_top(window: &WebviewWindow, width: f64) {

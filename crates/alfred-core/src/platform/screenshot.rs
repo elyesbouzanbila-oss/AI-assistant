@@ -18,7 +18,6 @@ pub fn to_data_url(bytes: &[u8]) -> Result<String> {
     encode(image)
 }
 
-
 /// Resize and JPEG-encode one frame as a data URL.
 fn encode(image: DynamicImage) -> Result<String> {
     let resized = downscale(image, MAX_WIDTH);
